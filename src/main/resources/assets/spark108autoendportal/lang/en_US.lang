@@ -1,0 +1,16 @@
+tile.spark108autoendportal.end_portal_frame.name=End Portal Frame
+commands.autoendportal.usage=/autoendportal <set|list|delete <id>>
+commands.autoendportal.worldedit_missing=Install WorldEdit for Forge to register a selection.
+commands.autoendportal.selection_missing=Make a complete WorldEdit selection in this dimension first.
+commands.autoendportal.selection_height=The WorldEdit selection must be one block high.
+commands.autoendportal.selection_bounds=The selection extends outside the world coordinates.
+commands.autoendportal.set_waiting=Portal #%s registered. It will open after the Ender Dragon is defeated.
+commands.autoendportal.set_building=Portal #%s registered. Placement has been queued.
+commands.autoendportal.set_active=Portal #%s is active.
+commands.autoendportal.entry=#%s | Dimension %s | (%s, %s, %s) to (%s, %s, %s) | %s
+commands.autoendportal.waiting=Waiting for the dragon
+commands.autoendportal.building=Placing blocks
+commands.autoendportal.active=Active
+commands.autoendportal.empty=No portals are registered.
+commands.autoendportal.unknown_id=Portal #%s was not found.
+commands.autoendportal.deleted=Portal #%s removed from the list.
