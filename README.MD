@@ -37,4 +37,7 @@
 | `/autoendportal list` | Показать ID, измерения, координаты и статус порталов. |
 | `/autoendportal delete <id>` | Отменить ожидающий портал или убрать блоки созданного портала. |
 
-На сервере команды требуют права оператора уровня 2. Сборка выполняется на Java 8 командой `gradlew.bat build` в Windows или `sh ./gradlew build` в Linux. Готовый JAR появится в `build/libs`.
+На сервере команды требуют права оператора уровня 2. Сборка выполняется на Java 8 командой `gradlew.bat build` в Windows или `sh ./gradlew build` в Linux. Оба JAR появятся в `build/libs`.
+
+- `Spark108-AutoEndPortal-<версия>.jar` устанавливается в `mods` клиента или сервера Forge.
+- `Spark108-AutoEndPortal-<версия>-dev.jar` используется как зависимость для разработки в ForgeGradle с MCP-именами.
