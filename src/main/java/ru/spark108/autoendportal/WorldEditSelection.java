@@ -6,27 +6,26 @@ import com.sk89q.worldedit.forge.ForgeWorldEdit;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
 import java.util.stream.IntStream;
-import net.minecraft.command.CommandException;
 import net.minecraft.entity.player.EntityPlayerMP;
 
 final class WorldEditSelection {
     private WorldEditSelection() {
     }
 
-    static PortalArea register(EntityPlayerMP player, PortalData data) {
+    static PortalArea register(EntityPlayerMP player, PortalData data, PortalPhrases phrases) {
         ForgeWorldEdit worldEdit = ForgeWorldEdit.inst;
         Region selection;
         try {
             selection = worldEdit.getSession(player).getSelection(worldEdit.getWorld(player.worldObj));
         } catch (IncompleteRegionException e) {
-            throw new CommandException(AutoEndPortalCommand.KEY + "selection_missing");
+            throw phrases.error("command.selectionMissing");
         }
 
         Vector min = selection.getMinimumPoint();
         Vector max = selection.getMaximumPoint();
         int y = min.getBlockY();
         if (y != max.getBlockY()) {
-            throw new CommandException(AutoEndPortalCommand.KEY + "selection_height");
+            throw phrases.error("command.selectionHeight");
         }
         int minX = min.getBlockX();
         int minZ = min.getBlockZ();
@@ -34,14 +33,14 @@ final class WorldEditSelection {
         int maxZ = max.getBlockZ();
         if (y < 0 || y >= player.worldObj.getHeight() || minX < -30000000 || minZ < -30000000
                 || maxX >= 30000000 || maxZ >= 30000000) {
-            throw new CommandException(AutoEndPortalCommand.KEY + "selection_bounds");
+            throw phrases.error("command.selectionBounds");
         }
 
         int[] rows = null;
         if (!(selection instanceof CuboidRegion)) {
             rows = selectedRows(selection, y, minX, minZ, maxX, maxZ);
             if (rows.length == 0) {
-                throw new CommandException(AutoEndPortalCommand.KEY + "selection_missing");
+                throw phrases.error("command.selectionMissing");
             }
         }
         return data.add(player.getServerForPlayer(), y, minX, minZ, maxX, maxZ, rows);

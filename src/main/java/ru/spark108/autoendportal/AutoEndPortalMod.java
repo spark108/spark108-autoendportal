@@ -9,7 +9,6 @@ import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
 import net.minecraftforge.common.MinecraftForge;
-import ru.spark108.core.ConfigurationSection;
 
 @Mod(modid = AutoEndPortalMod.ID, name = "Spark108-AutoEndPortal", version = "@VERSION@",
         acceptedMinecraftVersions = "[1.7.10]", dependencies = "required-after:spark108core;after:worldedit")
@@ -21,11 +20,13 @@ public class AutoEndPortalMod {
             serverSide = "ru.spark108.autoendportal.CommonProxy")
     public static CommonProxy proxy;
 
-    private ConfigurationSection config;
+    private PortalEvents events;
+    private PortalPhrases phrases;
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
-        config = PortalConfig.register();
+        phrases = PortalPhrases.register();
+        events = new PortalEvents(PortalConfig.register(), phrases);
 
         GameRegistry.registerBlock(FRAME, "end_portal_frame");
         GameRegistry.registerTileEntity(PortalFrameTile.class, ID + ":portal_frame");
@@ -33,7 +34,6 @@ public class AutoEndPortalMod {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
-        PortalEvents events = new PortalEvents(config);
         MinecraftForge.EVENT_BUS.register(events);
         FMLCommonHandler.instance().bus().register(events);
         proxy.registerRenderers();
@@ -41,6 +41,6 @@ public class AutoEndPortalMod {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
-        event.registerServerCommand(new AutoEndPortalCommand());
+        event.registerServerCommand(new AutoEndPortalCommand(events, phrases));
     }
 }

@@ -3,14 +3,24 @@ package ru.spark108.autoendportal;
 import cpw.mods.fml.common.Loader;
 import java.util.List;
 import net.minecraft.command.CommandBase;
-import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.command.NumberInvalidException;
+import net.minecraft.command.PlayerNotFoundException;
 import net.minecraft.command.WrongUsageException;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
 
 final class AutoEndPortalCommand extends CommandBase {
-    static final String KEY = "commands.autoendportal.";
+    private static final String[] SUBCOMMANDS = {"set", "list", "delete", "reset", "success"};
+    private final PortalEvents events;
+    private final PortalPhrases phrases;
+
+    AutoEndPortalCommand(PortalEvents events, PortalPhrases phrases) {
+        this.events = events;
+        this.phrases = phrases;
+    }
 
     @Override
     public String getCommandName() {
@@ -19,7 +29,7 @@ final class AutoEndPortalCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return KEY + "usage";
+        return phrases.text("command.usage").replace("%", "%%");
     }
 
     @Override
@@ -29,28 +39,69 @@ final class AutoEndPortalCommand extends CommandBase {
 
     @Override
     public void processCommand(ICommandSender sender, String[] args) {
-        if (args.length == 1 && "set".equals(args[0])) {
-            EntityPlayerMP player = getCommandSenderAsPlayer(sender);
+        if (args.length == 0) {
+            showHelp(sender);
+        } else if (args.length == 1 && "set".equals(args[0])) {
+            EntityPlayerMP player = requirePlayer(sender);
             if (!Loader.isModLoaded("worldedit")) {
-                throw new CommandException(KEY + "worldedit_missing");
+                throw phrases.error("command.worldEditMissing");
             }
             PortalData data = PortalData.get();
-            PortalArea area = WorldEditSelection.register(player, data);
-            String message = "set_waiting";
+            PortalArea area = WorldEditSelection.register(player, data, phrases);
+            String message = "command.setWaiting";
             if (data.isDragonDefeated()) {
-                message = area.isComplete() ? "set_active" : "set_building";
+                message = area.isComplete() ? "command.setActive" : "command.setBuilding";
             }
-            sender.addChatMessage(new ChatComponentTranslation(KEY + message, area.id));
+            sender.addChatMessage(phrases.message(message, "id", area.id));
         } else if (args.length == 1 && "list".equals(args[0])) {
             list(sender);
-        } else if (args.length == 2 && "delete".equals(args[0])) {
-            int id = parseIntBounded(sender, args[1], 1, Integer.MAX_VALUE);
-            if (!PortalData.get().delete(id)) {
-                throw new CommandException(KEY + "unknown_id", id);
+        } else if (args.length == 1 && "reset".equals(args[0])) {
+            PortalData data = PortalData.get();
+            data.resetDragonDefeated();
+            data.updatePortals();
+            sender.addChatMessage(phrases.message("command.reset"));
+        } else if (args.length == 1 && "success".equals(args[0])) {
+            EntityPlayerMP player = requirePlayer(sender);
+            if (!events.recordVictory(player)) {
+                throw phrases.error("command.alreadyDefeated");
             }
-            sender.addChatMessage(new ChatComponentTranslation(KEY + "deleted", id));
+            PortalData.get().updatePortals();
+        } else if (args.length == 2 && "delete".equals(args[0])) {
+            int id;
+            try {
+                id = parseIntBounded(sender, args[1], 1, Integer.MAX_VALUE);
+            } catch (NumberInvalidException e) {
+                throw new NumberInvalidException("%s", phrases.text("command.invalidId"));
+            }
+            if (!PortalData.get().delete(id)) {
+                throw phrases.error("command.unknownId", "id", id);
+            }
+            sender.addChatMessage(phrases.message("command.deleted", "id", id));
         } else {
-            throw new WrongUsageException(getCommandUsage(sender));
+            throw new WrongUsageException("%s", phrases.text("command.usage"));
+        }
+    }
+
+    private EntityPlayerMP requirePlayer(ICommandSender sender) {
+        if (!(sender instanceof EntityPlayerMP)) {
+            throw new PlayerNotFoundException("%s", phrases.text("command.playerOnly"));
+        }
+        return (EntityPlayerMP) sender;
+    }
+
+    private void showHelp(ICommandSender sender) {
+        IChatComponent heading = phrases.message("command.help.heading");
+        heading.getChatStyle().setColor(EnumChatFormatting.AQUA);
+        sender.addChatMessage(heading);
+
+        for (String subcommand : SUBCOMMANDS) {
+            String arguments = "delete".equals(subcommand) ? " <id>" : "";
+            IChatComponent usage = new ChatComponentText("  /" + getCommandName() + " " + subcommand + arguments);
+            usage.getChatStyle().setColor(EnumChatFormatting.WHITE);
+            IChatComponent description = new ChatComponentText(" — ")
+                    .appendSibling(phrases.message("command.help." + subcommand));
+            description.getChatStyle().setColor(EnumChatFormatting.GRAY);
+            sender.addChatMessage(usage.appendSibling(description));
         }
     }
 
@@ -64,14 +115,16 @@ final class AutoEndPortalCommand extends CommandBase {
             String state = "waiting";
             if (data.isDragonDefeated()) {
                 state = area.isComplete() ? "active" : "building";
+            } else if (area.placedChunks > 0) {
+                state = "deactivating";
             }
-            sender.addChatMessage(new ChatComponentTranslation(KEY + "entry", area.id, area.dimension,
-                    area.minX, area.y, area.minZ, area.maxX, area.y, area.maxZ,
-                    new ChatComponentTranslation(KEY + state)));
+            sender.addChatMessage(phrases.message("command.listEntry", "id", area.id, "dimension", area.dimension,
+                    "minX", area.minX, "y", area.y, "minZ", area.minZ, "maxX", area.maxX, "maxZ", area.maxZ,
+                    "state", phrases.text("command.state." + state)));
             empty = false;
         }
         if (empty) {
-            sender.addChatMessage(new ChatComponentTranslation(KEY + "empty"));
+            sender.addChatMessage(phrases.message("command.listEmpty"));
         }
     }
 
@@ -79,7 +132,7 @@ final class AutoEndPortalCommand extends CommandBase {
     @SuppressWarnings("unchecked")
     public List<String> addTabCompletionOptions(ICommandSender sender, String[] args) {
         if (args.length == 1) {
-            return getListOfStringsMatchingLastWord(args, "set", "list", "delete");
+            return getListOfStringsMatchingLastWord(args, SUBCOMMANDS);
         }
         if (args.length == 2 && "delete".equals(args[0])) {
             String[] ids = PortalData.get().getPortals().stream()

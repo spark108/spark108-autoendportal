@@ -24,8 +24,10 @@ public class PortalFrameTile extends TileEntity {
         }
 
         int metadata = worldObj.getBlockMetadata(xCoord, yCoord, zCoord);
-        if ((metadata & PortalFrameBlock.ACTIVE) == 0 && PortalData.get().isDragonDefeated()) {
-            worldObj.setBlockMetadataWithNotify(xCoord, yCoord, zCoord, metadata | PortalFrameBlock.ACTIVE, 2);
+        int active = PortalData.get().isDragonDefeated() ? PortalFrameBlock.ACTIVE : 0;
+        int updated = (metadata & ~PortalFrameBlock.ACTIVE) | active;
+        if (metadata != updated) {
+            worldObj.setBlockMetadataWithNotify(xCoord, yCoord, zCoord, updated, 2);
         }
     }
 }

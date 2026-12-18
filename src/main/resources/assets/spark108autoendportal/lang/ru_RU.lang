@@ -1,16 +1,1 @@
 tile.spark108autoendportal.end_portal_frame.name=Рамка портала в край
-commands.autoendportal.usage=/autoendportal <set|list|delete <id>>
-commands.autoendportal.worldedit_missing=Чтобы зарегистрировать выделение, установите WorldEdit для Forge.
-commands.autoendportal.selection_missing=Сначала полностью выделите область в WorldEdit в этом измерении.
-commands.autoendportal.selection_height=Высота выделения WorldEdit должна быть ровно один блок.
-commands.autoendportal.selection_bounds=Выделение выходит за границы координат мира.
-commands.autoendportal.set_waiting=Портал №%s зарегистрирован. Он откроется после победы над драконом Края.
-commands.autoendportal.set_building=Портал №%s зарегистрирован. Начинается установка блоков.
-commands.autoendportal.set_active=Портал №%s активирован.
-commands.autoendportal.entry=№%s | Измерение %s | (%s, %s, %s) — (%s, %s, %s) | %s
-commands.autoendportal.waiting=Ожидает победы над драконом
-commands.autoendportal.building=Устанавливается
-commands.autoendportal.active=Активен
-commands.autoendportal.empty=Зарегистрированных порталов нет.
-commands.autoendportal.unknown_id=Портал №%s не найден.
-commands.autoendportal.deleted=Портал №%s удалён из списка.

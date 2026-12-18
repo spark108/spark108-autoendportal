@@ -77,11 +77,13 @@ public class PortalFrameBlock extends BlockContainer {
 
     @Override
     public void onEntityCollidedWithBlock(World world, int x, int y, int z, Entity entity) {
-        if (!world.isRemote && (world.getBlockMetadata(x, y, z) & ACTIVE) != 0) {
-            setBlockBoundsBasedOnState(world, x, y, z);
-            if (getSelectedBoundingBoxFromPool(world, x, y, z).intersectsWith(entity.boundingBox)) {
-                Blocks.end_portal.onEntityCollidedWithBlock(world, x, y, z, entity);
-            }
+        if (!world.isRemote && PortalData.get().isDragonDefeated() && intersectsPortal(world, x, y, z, entity.boundingBox)) {
+            Blocks.end_portal.onEntityCollidedWithBlock(world, x, y, z, entity);
         }
+    }
+
+    boolean intersectsPortal(World world, int x, int y, int z, AxisAlignedBB bounds) {
+        setBlockBoundsBasedOnState(world, x, y, z);
+        return getSelectedBoundingBoxFromPool(world, x, y, z).intersectsWith(bounds);
     }
 }

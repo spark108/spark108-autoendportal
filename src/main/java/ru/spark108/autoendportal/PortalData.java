@@ -43,10 +43,19 @@ public class PortalData extends WorldSavedData {
     }
 
     boolean recordDragonDefeated() {
-        if (dragonDefeated) {
+        return setDragonDefeated(true);
+    }
+
+    void resetDragonDefeated() {
+        setDragonDefeated(false);
+    }
+
+    private boolean setDragonDefeated(boolean defeated) {
+        if (dragonDefeated == defeated) {
             return false;
         }
-        dragonDefeated = true;
+        dragonDefeated = defeated;
+        rebuildWork();
         markDirty();
         return true;
     }
@@ -57,7 +66,7 @@ public class PortalData extends WorldSavedData {
         if (dragonDefeated) {
             updateChunk(world, area);
         }
-        if (!area.isComplete()) {
+        if (needsWork(area)) {
             work.addLast(area);
         }
         markDirty();
@@ -66,6 +75,15 @@ public class PortalData extends WorldSavedData {
 
     Collection<PortalArea> getPortals() {
         return portals.values();
+    }
+
+    boolean containsPortalBlock(int dimension, int x, int y, int z) {
+        for (PortalArea area : portals.values()) {
+            if (!area.deleting && area.dimension == dimension && area.y == y && area.contains(x, z)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     boolean delete(int id) {
@@ -78,19 +96,29 @@ public class PortalData extends WorldSavedData {
             work.remove(area);
             portals.remove(id);
         } else {
-            area.deleting = true;
-            if (area.isComplete()) {
+            if (!needsWork(area)) {
                 work.addLast(area);
             }
+            area.deleting = true;
         }
         markDirty();
         return true;
     }
 
-    void updatePortals() {
-        if (!dragonDefeated || work.isEmpty()) {
-            return;
+    private boolean needsWork(PortalArea area) {
+        return area.deleting || !dragonDefeated ? area.placedChunks > 0 : !area.isComplete();
+    }
+
+    private void rebuildWork() {
+        work.clear();
+        for (PortalArea area : portals.values()) {
+            if (needsWork(area)) {
+                work.addLast(area);
+            }
         }
+    }
+
+    void updatePortals() {
         for (int i = 0; i < CHUNKS_PER_TICK && !work.isEmpty(); i++) {
             PortalArea area = work.removeFirst();
             if (DimensionManager.isDimensionRegistered(area.dimension)) {
@@ -103,14 +131,15 @@ public class PortalData extends WorldSavedData {
 
             if (area.deleting && area.placedChunks == 0) {
                 portals.remove(area.id);
-            } else if (area.deleting || !area.isComplete()) {
+            } else if (needsWork(area)) {
                 work.addLast(area);
             }
         }
     }
 
     private void updateChunk(WorldServer world, PortalArea area) {
-        long chunkIndex = area.deleting ? area.placedChunks - 1 : area.placedChunks;
+        boolean removing = area.deleting || !dragonDefeated;
+        long chunkIndex = removing ? area.placedChunks - 1 : area.placedChunks;
         int chunkX = area.blockX(chunkIndex);
         int chunkZ = area.blockZ(chunkIndex);
 
@@ -123,14 +152,14 @@ public class PortalData extends WorldSavedData {
                     if (!area.contains(x, z)) {
                         continue;
                     }
-                    if (!area.deleting) {
+                    if (!removing) {
                         world.setBlock(x, area.y, z, Blocks.end_portal, 0, 3);
                     } else if (world.getBlock(x, area.y, z) == Blocks.end_portal && !isShared(area, x, z)) {
                         world.setBlockToAir(x, area.y, z);
                     }
                 }
             }
-            area.placedChunks += area.deleting ? -1 : 1;
+            area.placedChunks += removing ? -1 : 1;
         } finally {
             BlockEndPortal.field_149948_a = previous;
         }
@@ -138,7 +167,7 @@ public class PortalData extends WorldSavedData {
 
     private boolean isShared(PortalArea area, int x, int z) {
         for (PortalArea other : portals.values()) {
-            if (!other.deleting && other.dimension == area.dimension && other.y == area.y
+            if (other != area && !other.deleting && other.dimension == area.dimension && other.y == area.y
                     && other.hasPlacedBlock(x, z)) {
                 return true;
             }
@@ -151,15 +180,12 @@ public class PortalData extends WorldSavedData {
         dragonDefeated = tag.getBoolean("DragonDefeated");
         nextId = Math.max(1, tag.getInteger("NextId"));
         portals.clear();
-        work.clear();
         NBTTagList entries = tag.getTagList("Portals", 10);
         for (int i = 0; i < entries.tagCount(); i++) {
             PortalArea area = new PortalArea(entries.getCompoundTagAt(i));
             portals.put(area.id, area);
-            if (area.deleting || !area.isComplete()) {
-                work.addLast(area);
-            }
         }
+        rebuildWork();
     }
 
     @Override
