@@ -23,6 +23,7 @@ repositories {
 }
 
 dependencies {
+	implementation files('lib/Spark108-Core-1.0-dev.jar')
 	compileOnly 'maven.modrinth:worldedit:CW7JWsgU'
 }
 

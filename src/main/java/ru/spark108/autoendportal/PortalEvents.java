@@ -3,6 +3,7 @@ package ru.spark108.autoendportal;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import java.math.BigDecimal;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.boss.EntityDragon;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -15,12 +16,13 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import ru.spark108.autoendportal.economy.EconomyProvider;
 import ru.spark108.autoendportal.economy.EconomyProviders;
+import ru.spark108.core.ConfigurationSection;
 
 public class PortalEvents {
     private static final Logger LOGGER = LogManager.getLogger(AutoEndPortalMod.ID);
-    private final PortalConfig config;
+    private final ConfigurationSection config;
 
-    PortalEvents(PortalConfig config) {
+    PortalEvents(ConfigurationSection config) {
         this.config = config;
     }
 
@@ -31,16 +33,18 @@ public class PortalEvents {
             Entity attacker = event.source.getEntity();
             EntityPlayerMP killer = attacker instanceof EntityPlayerMP && !(attacker instanceof FakePlayer)
                     ? (EntityPlayerMP) attacker : null;
-            boolean rewarded = killer != null && giveReward(killer);
-            announceVictory(killer, rewarded);
+            BigDecimal amount = config.get(PortalConfig.REWARD_AMOUNT, BigDecimal.class);
+            boolean rewarded = killer != null && giveReward(killer, amount.doubleValue());
+            announceVictory(killer, rewarded ? amount : BigDecimal.ZERO);
         }
     }
 
-    private void announceVictory(EntityPlayerMP killer, boolean rewarded) {
+    private void announceVictory(EntityPlayerMP killer, BigDecimal paidAmount) {
+        boolean rewarded = paidAmount.signum() > 0;
         String playerName = killer == null ? "неизвестный игрок" : killer.getCommandSenderName();
-        String amount = rewarded ? config.giveMoneyAmount.stripTrailingZeros().toPlainString() : "";
-        String commonTemplate = rewarded ? config.dragonDefeatGiveMoneyMessage : config.dragonDefeatMessage;
-        String killerTemplate = rewarded ? config.dragonDefeatGiveMoneyKillerMessage : config.dragonDefeatKillerMessage;
+        String amount = rewarded ? paidAmount.stripTrailingZeros().toPlainString() : "";
+        String commonTemplate = config.get(rewarded ? PortalConfig.REWARD_MESSAGE : PortalConfig.DEFEAT_MESSAGE, String.class);
+        String killerTemplate = config.get(rewarded ? PortalConfig.REWARD_KILLER_MESSAGE : PortalConfig.DEFEAT_KILLER_MESSAGE, String.class);
         ChatComponentText common = formatMessage(commonTemplate, playerName, amount);
         ChatComponentText personal = formatMessage(killerTemplate, playerName, amount);
 
@@ -57,13 +61,13 @@ public class PortalEvents {
         return new ChatComponentText(message.replaceAll("(?i)&([0-9a-fk-or])", "\u00a7$1"));
     }
 
-    private boolean giveReward(EntityPlayerMP killer) {
-        double amount = config.giveMoneyAmount.doubleValue();
+    private boolean giveReward(EntityPlayerMP killer, double amount) {
         if (amount <= 0.0D || !Double.isFinite(amount)) {
             return false;
         }
 
-        EconomyProvider provider = EconomyProviders.get(config.economyProvider);
+        String providerId = config.get(PortalConfig.ECONOMY_PROVIDER, String.class);
+        EconomyProvider provider = EconomyProviders.get(providerId);
         if (provider == null) {
             return false;
         }
@@ -71,7 +75,7 @@ public class PortalEvents {
         try {
             return provider.deposit(killer.getUniqueID(), killer.getCommandSenderName(), amount);
         } catch (RuntimeException | LinkageError e) {
-            LOGGER.warn("Could not give the dragon reward through economy provider " + config.economyProvider, e);
+            LOGGER.warn("Could not give the dragon reward through economy provider " + providerId, e);
             return false;
         }
     }
