@@ -1,5 +1,7 @@
 package ru.spark108.autoendportal;
 
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
@@ -48,6 +50,14 @@ public final class PortalFrameCollider extends Entity {
         for (int i = 0; i < parts.length; i++) {
             parts[i] = new Part(world);
         }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void setPositionAndRotation2(double x, double y, double z, float yaw, float pitch, int steps) {
+        // Vanilla pushes an entity above blocks intersecting its outer box. Walls can
+        // overlap this box. Keep the parts on the anchor, dropping the 1/64 teleport bias.
+        setPosition(x, MathHelper.floor_double(y), z);
     }
 
     @Override
