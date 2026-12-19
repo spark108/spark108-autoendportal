@@ -6,6 +6,7 @@ import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.registry.EntityRegistry;
 import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
 import net.minecraftforge.common.MinecraftForge;
@@ -31,6 +32,8 @@ public class AutoEndPortalMod {
 
         GameRegistry.registerBlock(FRAME, "end_portal_frame");
         GameRegistry.registerTileEntity(PortalFrameTile.class, ID + ":portal_frame");
+        EntityRegistry.registerModEntity(PortalFrameCollider.class, "portal_frame_collider", 0,
+                this, 80, 20, false);
     }
 
     @Mod.EventHandler

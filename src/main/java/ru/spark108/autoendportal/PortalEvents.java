@@ -124,6 +124,11 @@ public class PortalEvents {
         World world = player.worldObj;
         int dimension = world.provider.dimensionId;
         AxisAlignedBB bounds = player.boundingBox;
+        for (Object candidate : world.getEntitiesWithinAABB(PortalFrameCollider.class, bounds)) {
+            if (((PortalFrameCollider) candidate).intersectsOpening(bounds)) {
+                return true;
+            }
+        }
         int minX = MathHelper.floor_double(bounds.minX + BLOCK_CONTACT_EPSILON);
         int minY = MathHelper.floor_double(bounds.minY + BLOCK_CONTACT_EPSILON);
         int minZ = MathHelper.floor_double(bounds.minZ + BLOCK_CONTACT_EPSILON);
