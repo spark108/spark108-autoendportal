@@ -1,25 +1,34 @@
 package ru.spark108.autoendportal;
 
-import cpw.mods.fml.common.Loader;
+import java.util.Arrays;
 import java.util.List;
 import net.minecraft.command.CommandBase;
+import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.command.NumberInvalidException;
 import net.minecraft.command.PlayerNotFoundException;
 import net.minecraft.command.WrongUsageException;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IChatComponent;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import ru.spark108.core.selection.Selection;
+import ru.spark108.core.selection.SelectionManager;
 
 final class AutoEndPortalCommand extends CommandBase {
-    private static final String[] SUBCOMMANDS = {"set", "list", "delete", "reset", "success"};
+    private static final Logger LOGGER = LogManager.getLogger(AutoEndPortalMod.ID);
+    private static final String[] SUBCOMMANDS = {"pos1", "pos2", "clear", "set", "list", "delete", "reset", "success"};
     private final PortalEvents events;
     private final PortalPhrases phrases;
+    private final SelectionManager selections;
 
-    AutoEndPortalCommand(PortalEvents events, PortalPhrases phrases) {
+    AutoEndPortalCommand(PortalEvents events, PortalPhrases phrases, SelectionManager selections) {
         this.events = events;
         this.phrases = phrases;
+        this.selections = selections;
     }
 
     @Override
@@ -41,13 +50,12 @@ final class AutoEndPortalCommand extends CommandBase {
     public void processCommand(ICommandSender sender, String[] args) {
         if (args.length == 0) {
             showHelp(sender);
+        } else if ("pos1".equals(args[0]) || "pos2".equals(args[0]) || args.length == 1 && "clear".equals(args[0])) {
+            changeSelection(requirePlayer(sender), args);
         } else if (args.length == 1 && "set".equals(args[0])) {
             EntityPlayerMP player = requirePlayer(sender);
-            if (!Loader.isModLoaded("worldedit")) {
-                throw phrases.error("command.worldEditMissing");
-            }
             PortalData data = PortalData.get();
-            PortalArea area = WorldEditSelection.register(player, data, phrases);
+            PortalArea area = registerSelection(player, data);
             String message = "command.setWaiting";
             if (data.isDragonDefeated()) {
                 message = area.isComplete() ? "command.setActive" : "command.setBuilding";
@@ -80,6 +88,46 @@ final class AutoEndPortalCommand extends CommandBase {
         } else {
             throw new WrongUsageException("%s", phrases.text("command.usage"));
         }
+    }
+
+    private PortalArea registerSelection(EntityPlayerMP player, PortalData data) {
+        try {
+            Selection selected = selections.getSelection(player);
+            if (selected == null) {
+                throw phrases.error(selections.hasWorldEdit() ? "command.selectionMissing" : "command.nativeSelectionMissing");
+            }
+            return PortalSelection.register(selected, player.getServerForPlayer(), data, phrases);
+        } catch (IllegalStateException e) {
+            throw worldEditError(e);
+        }
+    }
+
+    private void changeSelection(EntityPlayerMP player, String[] args) {
+        try {
+            String subcommand = args[0];
+            if ("clear".equals(subcommand)) {
+                if (selections.clearSelection(player)) {
+                    player.addChatMessage(phrases.message("command.selectionCleared"));
+                }
+                return;
+            }
+
+            ChunkCoordinates point = selections.setPosition(player, "pos1".equals(subcommand),
+                    Arrays.copyOfRange(args, 1, args.length));
+            if (point != null) {
+                player.addChatMessage(phrases.message("command.positionSet", "position", subcommand,
+                        "x", point.posX, "y", point.posY, "z", point.posZ));
+            }
+        } catch (IllegalArgumentException e) {
+            throw new WrongUsageException("%s", phrases.text("command.usage"));
+        } catch (IllegalStateException e) {
+            throw worldEditError(e);
+        }
+    }
+
+    private CommandException worldEditError(IllegalStateException failure) {
+        LOGGER.warn("Could not access WorldEdit", failure);
+        return phrases.error("command.worldEditUnavailable");
     }
 
     private EntityPlayerMP requirePlayer(ICommandSender sender) {

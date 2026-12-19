@@ -2,7 +2,7 @@
 
 Мод для одиночной игры и сервера Minecraft 1.7.10 с Forge 10.13.4.1614. Рамка портала в край находится во вкладке «Декоративные блоки». Все рамки и зарегистрированные области активируются после первого убийства дракона Края в этом сохранении независимо от того, кто его убил. После победы новые рамки и области активируются сразу.
 
-Для клиента и сервера положите `Spark108-Core-1.0.jar` в папку `mods` рядом с AutoEndPortal. Для сборки используется `lib/Spark108-Core-1.0-dev.jar`. [Релиз Spark108-Core 1.0](https://github.com/spark108/spark108-core/releases/tag/v1.0)
+Для клиента и сервера положите `Spark108-Core-1.2.jar` в папку `mods` рядом с AutoEndPortal. Для сборки используется `lib/Spark108-Core-1.2-dev.jar`. [Spark108-Core](https://github.com/spark108/spark108-core)
 
 ## Конфигурация
 
@@ -43,12 +43,17 @@ Spark108-Core загружает две секции из `config/spark108/autoe
 
 Провайдер `vault` использует зарегистрированную в Vault экономику Bukkit-совместимого сервера. Для подключения другой экономики вызовите `ru.spark108.autoendportal.economy.EconomyProviders.register(id, provider)` при инициализации мода-провайдера и укажите этот же `id` в `economyProvider`. Интерфейс `EconomyProvider` получает UUID, имя игрока и сумму. Возвращайте `true` после успешного начисления.
 
-Для регистрации области установите WorldEdit 6.1.1 для Forge 1.7.10. Выделение должно занимать один слой блоков по высоте. После активации блоки выделения заменяются на ванильные `minecraft:end_portal`.
+Выделение можно сделать встроенными командами, модом WorldEdit для Forge или плагином WorldEdit на Bukkit-совместимом Forge-сервере. При наличии WorldEdit команды `pos1`, `pos2` и `clear` вызывают его `//pos1`, `//pos2` и `//desel`. Встроенные `pos1` и `pos2` ставят точки в блоке у ног игрока. [WorldEdit 6.1 для Bukkit и Cauldron](https://dev.bukkit.org/projects/worldedit/files/880435)
+
+Рамку выделения рисует Spark108-Core. Параметр `selectionPreviewEnabled` в `config/spark108/core/config.json` включает и выключает визуализацию. Его можно изменить командой `/cmgr set spark108.core.config.selectionPreviewEnabled false`. Команда `set` принимает прямоугольную или цилиндрическую область высотой в один блок. После активации блоки самой области заменяются на ванильные `minecraft:end_portal`.
 
 | Команда | Действие |
 | --- | --- |
 | `/autoendportal` | Показать справку по командам. |
-| `/autoendportal set` | Зарегистрировать текущее выделение WorldEdit. |
+| `/autoendportal pos1` | Поставить первую точку выделения. |
+| `/autoendportal pos2` | Поставить вторую точку выделения. |
+| `/autoendportal clear` | Снять текущее выделение. |
+| `/autoendportal set` | Зарегистрировать текущее выделение. |
 | `/autoendportal list` | Показать ID, измерения, координаты и статус порталов. |
 | `/autoendportal delete <id>` | Отменить ожидающий портал или убрать блоки созданного портала. |
 | `/autoendportal reset` | Сбросить засчитанную победу и деактивировать порталы. |

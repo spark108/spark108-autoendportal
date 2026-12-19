@@ -15,16 +15,8 @@ buildscript {
 
 apply plugin: 'forge'
 
-repositories {
-	maven {
-		url 'https://api.modrinth.com/maven'
-		content { includeGroup 'maven.modrinth' }
-	}
-}
-
 dependencies {
-	implementation files('lib/Spark108-Core-1.0-dev.jar')
-	compileOnly 'maven.modrinth:worldedit:CW7JWsgU'
+	implementation files('lib/Spark108-Core-1.2-dev.jar')
 }
 
 [compileJava, compileTestJava]*.options*.encoding = 'UTF-8'
@@ -32,7 +24,7 @@ dependencies {
 sourceCompatibility = '1.8'
 targetCompatibility = '1.8'
 
-version = "1.1"
+version = "1.2"
 archivesBaseName = "Spark108-AutoEndPortal"
 
 minecraft {

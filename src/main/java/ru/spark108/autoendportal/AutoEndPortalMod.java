@@ -9,9 +9,10 @@ import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
 import net.minecraftforge.common.MinecraftForge;
+import ru.spark108.core.Spark108Core;
 
 @Mod(modid = AutoEndPortalMod.ID, name = "Spark108-AutoEndPortal", version = "@VERSION@",
-        acceptedMinecraftVersions = "[1.7.10]", dependencies = "required-after:spark108core;after:worldedit")
+        acceptedMinecraftVersions = "[1.7.10]", dependencies = "required-after:spark108core@[1.2,)")
 public class AutoEndPortalMod {
     public static final String ID = "spark108autoendportal";
     public static final Block FRAME = new PortalFrameBlock();
@@ -41,6 +42,6 @@ public class AutoEndPortalMod {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
-        event.registerServerCommand(new AutoEndPortalCommand(events, phrases));
+        event.registerServerCommand(new AutoEndPortalCommand(events, phrases, Spark108Core.getSelectionManager()));
     }
 }
