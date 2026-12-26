@@ -75,4 +75,4 @@ Spark108-Core загружает две секции из `config/spark108/autoe
 
 ## Сборка
 
-Используйте Java 21. Рядом с папкой этого проекта должна находиться папка `Spark108-Core` с веткой `1.21.1`. Gradle подключит её как составную сборку. Выполните `gradlew.bat build` в Windows или `./gradlew build` в Linux. Готовый JAR появится в `build/libs`.
+Используйте Java 21. Рядом с папкой этого проекта должна находиться папка `Spark108-Core` с веткой `neoforge-1.21.1`. Gradle подключит её как составную сборку. Выполните `gradlew.bat build` в Windows или `./gradlew build` в Linux. Готовый JAR появится в `build/libs`.
