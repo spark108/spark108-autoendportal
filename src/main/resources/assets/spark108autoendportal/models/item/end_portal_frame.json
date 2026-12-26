@@ -1,0 +1,30 @@
+{
+  "parent": "builtin/entity",
+  "textures": {
+    "particle": "minecraft:block/obsidian"
+  },
+  "display": {
+    "gui": {
+      "rotation": [ 8, 24, 0 ],
+      "scale": [ 0.96, 0.96, 0.96 ]
+    },
+    "ground": {
+      "translation": [ 0, 3, 0 ],
+      "scale": [ 0.46, 0.46, 0.46 ]
+    },
+    "fixed": {
+      "rotation": [ 0, 180, 0 ],
+      "scale": [ 0.8, 0.8, 0.8 ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [ 15, 40, 0 ],
+      "translation": [ 0, 3, 0 ],
+      "scale": [ 0.56, 0.56, 0.56 ]
+    },
+    "firstperson_righthand": {
+      "rotation": [ 0, -25, 0 ],
+      "translation": [ 0, 1, 0 ],
+      "scale": [ 0.62, 0.62, 0.62 ]
+    }
+  }
+}

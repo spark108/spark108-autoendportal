@@ -1,77 +1,76 @@
 package ru.spark108.autoendportal;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Portal;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.entity.PartEntity;
 
-public class PortalFrameTile extends TileEntity {
+public final class PortalFrameTile extends BlockEntity {
     private PortalFrameCollider collider;
 
-    @Override
-    public AxisAlignedBB getRenderBoundingBox() {
-        double radius = PortalFrameCollider.RADIUS;
-        double centerX = xCoord + 0.5D;
-        double centerZ = zCoord + 0.5D;
-        return AxisAlignedBB.getBoundingBox(centerX - radius, yCoord, centerZ - radius,
-                centerX + radius, yCoord + PortalFrameCollider.HEIGHT, centerZ + radius);
+    public PortalFrameTile(BlockPos pos, BlockState state) {
+        super(AutoEndPortalMod.FRAME_TILE.get(), pos, state);
     }
 
-    @Override
-    public void updateEntity() {
-        if (worldObj.isRemote) {
+    static void tick(Level level, BlockPos pos, BlockState state, PortalFrameTile tile) {
+        if (!(level instanceof ServerLevel serverLevel)) {
             return;
         }
-
-        if (collider == null || collider.isDead) {
-            PortalFrameCollider created = new PortalFrameCollider(worldObj);
-            created.setPosition(xCoord + 0.5D, yCoord + PortalFrameCollider.OFFSET_Y, zCoord + 0.5D);
-            if (worldObj.spawnEntityInWorld(created)) {
-                collider = created;
+        if (tile.collider == null || tile.collider.isRemoved()) {
+            PortalFrameCollider created = new PortalFrameCollider(AutoEndPortalMod.COLLIDER.get(), level);
+            created.setPos(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
+            if (level.addFreshEntity(created)) {
+                tile.collider = created;
             }
         }
 
-        int metadata = worldObj.getBlockMetadata(xCoord, yCoord, zCoord);
-        int active = PortalData.get().isDragonDefeated() ? PortalFrameBlock.ACTIVE : 0;
-        int updated = (metadata & ~PortalFrameBlock.ACTIVE) | active;
-        if (metadata != updated) {
-            worldObj.setBlockMetadataWithNotify(xCoord, yCoord, zCoord, updated, 2);
+        boolean active = PortalData.get(serverLevel.getServer()).isDragonDefeated();
+        if (state.getValue(PortalFrameBlock.ACTIVE) != active) {
+            level.setBlock(pos, state.setValue(PortalFrameBlock.ACTIVE, active), Block.UPDATE_CLIENTS);
         }
-        if (active != 0) {
-            checkOpening(updated);
+        if (active) {
+            checkOpening(serverLevel, pos, state);
         }
     }
 
-    private void checkOpening(int metadata) {
-        AxisAlignedBB opening = PortalFrameBlock.opening(xCoord, yCoord, zCoord, metadata);
-        for (Object candidate : worldObj.getEntitiesWithinAABB(Entity.class, opening)) {
-            Entity entity = (Entity) candidate;
-            if (entity.isDead || entity instanceof PortalFrameCollider) {
-                continue;
-            }
-            // Entities overlapping the anchor already receive the vanilla block callback.
-            AxisAlignedBB box = entity.boundingBox;
-            if (box.minY >= yCoord + 1 || box.maxX <= xCoord || box.minX >= xCoord + 1
-                    || box.maxZ <= zCoord || box.minZ >= zCoord + 1) {
-                AutoEndPortalMod.FRAME.onEntityCollidedWithBlock(worldObj, xCoord, yCoord, zCoord, entity);
+    private static void checkOpening(ServerLevel level, BlockPos pos, BlockState state) {
+        AABB opening = PortalFrameBlock.opening(pos, PortalFrameBlock.alongX(state));
+        for (Entity entity : level.getEntities((Entity) null, opening, candidate ->
+                !(candidate instanceof PortalFrameCollider) && !(candidate instanceof PartEntity<?>)
+                        && candidate.canUsePortal(false))) {
+            // Vanilla's block callback only tests the thin horizontal End portal shape.
+            // Use its transition and credit sequence over the whole vertical opening.
+            if (level.dimension() == Level.END && entity instanceof ServerPlayer player && !player.seenCredits) {
+                player.showEndCredits();
+            } else {
+                entity.setAsInsidePortal((Portal) Blocks.END_PORTAL, pos);
             }
         }
     }
 
     @Override
-    public void invalidate() {
+    public void setRemoved() {
         removeCollider();
-        super.invalidate();
+        super.setRemoved();
     }
 
     @Override
-    public void onChunkUnload() {
+    public void onChunkUnloaded() {
         removeCollider();
-        super.onChunkUnload();
+        super.onChunkUnloaded();
     }
 
     private void removeCollider() {
         if (collider != null) {
-            collider.setDead();
+            collider.discard();
             collider = null;
         }
     }

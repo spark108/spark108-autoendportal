@@ -1,10 +1,15 @@
 package ru.spark108.autoendportal;
 
-import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 
 final class PortalArea {
     final int id;
-    final int dimension;
+    final ResourceKey<Level> dimension;
     final int y;
     final int minX;
     final int minZ;
@@ -16,7 +21,7 @@ final class PortalArea {
     long placedChunks;
     boolean deleting;
 
-    PortalArea(int id, int dimension, int y, int minX, int minZ, int maxX, int maxZ, int[] rows) {
+    PortalArea(int id, ResourceKey<Level> dimension, int y, int minX, int minZ, int maxX, int maxZ, int[] rows) {
         this.id = id;
         this.dimension = dimension;
         this.y = y;
@@ -27,28 +32,43 @@ final class PortalArea {
         this.rows = rows;
     }
 
-    PortalArea(NBTTagCompound tag) {
-        this(tag.getInteger("Id"), tag.getInteger("Dimension"), tag.getInteger("Y"),
-                tag.getInteger("MinX"), tag.getInteger("MinZ"), tag.getInteger("MaxX"),
-                tag.getInteger("MaxZ"), tag.hasKey("Rows", 11) ? tag.getIntArray("Rows") : null);
+    PortalArea(CompoundTag tag) {
+        this(tag.getInt("Id"), readDimension(tag), tag.getInt("Y"),
+                tag.getInt("MinX"), tag.getInt("MinZ"), tag.getInt("MaxX"),
+                tag.getInt("MaxZ"), tag.contains("Rows", Tag.TAG_INT_ARRAY) ? tag.getIntArray("Rows") : null);
         placedChunks = tag.getLong("PlacedChunks");
         deleting = tag.getBoolean("Deleting");
     }
 
-    NBTTagCompound save() {
-        NBTTagCompound tag = new NBTTagCompound();
-        tag.setInteger("Id", id);
-        tag.setInteger("Dimension", dimension);
-        tag.setInteger("Y", y);
-        tag.setInteger("MinX", minX);
-        tag.setInteger("MinZ", minZ);
-        tag.setInteger("MaxX", maxX);
-        tag.setInteger("MaxZ", maxZ);
-        if (rows != null) {
-            tag.setIntArray("Rows", rows);
+    private static ResourceKey<Level> readDimension(CompoundTag tag) {
+        if (tag.contains("Dimension", Tag.TAG_INT)) {
+            // Legacy modded IDs have no universal mapping. Keep them distinct from the Overworld.
+            int id = tag.getInt("Dimension");
+            return switch (id) {
+                case -1 -> Level.NETHER;
+                case 0 -> Level.OVERWORLD;
+                case 1 -> Level.END;
+                default -> ResourceKey.create(Registries.DIMENSION,
+                        ResourceLocation.fromNamespaceAndPath(AutoEndPortalMod.ID, "legacy/" + id));
+            };
         }
-        tag.setLong("PlacedChunks", placedChunks);
-        tag.setBoolean("Deleting", deleting);
+        return ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("Dimension")));
+    }
+
+    CompoundTag save() {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("Id", id);
+        tag.putString("Dimension", dimension.location().toString());
+        tag.putInt("Y", y);
+        tag.putInt("MinX", minX);
+        tag.putInt("MinZ", minZ);
+        tag.putInt("MaxX", maxX);
+        tag.putInt("MaxZ", maxZ);
+        if (rows != null) {
+            tag.putIntArray("Rows", rows);
+        }
+        tag.putLong("PlacedChunks", placedChunks);
+        tag.putBoolean("Deleting", deleting);
         return tag;
     }
 

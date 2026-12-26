@@ -1,37 +1,36 @@
 package ru.spark108.autoendportal;
 
-import cpw.mods.fml.common.eventhandler.EventPriority;
-import cpw.mods.fml.common.eventhandler.SubscribeEvent;
-import cpw.mods.fml.common.gameevent.TickEvent;
+import com.mojang.logging.LogUtils;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.WeakHashMap;
-import net.minecraft.block.Block;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.boss.EntityDragon;
-import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.AxisAlignedBB;
-import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.MathHelper;
-import net.minecraft.world.World;
-import net.minecraftforge.common.DimensionManager;
-import net.minecraftforge.common.util.FakePlayer;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.slf4j.Logger;
 import ru.spark108.autoendportal.economy.EconomyProvider;
 import ru.spark108.autoendportal.economy.EconomyProviders;
 import ru.spark108.core.ConfigurationSection;
 
-public class PortalEvents {
-    private static final Logger LOGGER = LogManager.getLogger(AutoEndPortalMod.ID);
+public final class PortalEvents {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int NOTICE_INTERVAL_TICKS = 60;
-    private static final double BLOCK_CONTACT_EPSILON = 0.001D;
-
+    private static final double BLOCK_CONTACT_EPSILON = 0.001;
     private final ConfigurationSection config;
     private final PortalPhrases phrases;
-    private final Map<EntityPlayerMP, PortalVisit> portalVisits = new WeakHashMap<>();
+    private final Map<ServerPlayer, PortalVisit> portalVisits = new WeakHashMap<>();
 
     PortalEvents(ConfigurationSection config, PortalPhrases phrases) {
         this.config = config;
@@ -40,69 +39,61 @@ public class PortalEvents {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onDragonDeath(LivingDeathEvent event) {
-        if (event.entityLiving instanceof EntityDragon && !event.entityLiving.worldObj.isRemote) {
-            Entity attacker = event.source.getEntity();
-            EntityPlayerMP killer = attacker instanceof EntityPlayerMP && !(attacker instanceof FakePlayer)
-                    ? (EntityPlayerMP) attacker : null;
-            recordVictory(killer);
+        if (event.getEntity() instanceof EnderDragon dragon && dragon.level() instanceof ServerLevel level) {
+            Entity attacker = event.getSource().getEntity();
+            ServerPlayer killer = attacker instanceof ServerPlayer player && !(player instanceof FakePlayer)
+                    ? player : null;
+            recordVictory(level.getServer(), killer);
         }
     }
 
-    boolean recordVictory(EntityPlayerMP killer) {
-        if (!PortalData.get().recordDragonDefeated()) {
+    boolean recordVictory(MinecraftServer server, ServerPlayer killer) {
+        if (!PortalData.get(server).recordDragonDefeated()) {
             return false;
         }
         BigDecimal amount = config.get(PortalConfig.REWARD_AMOUNT, BigDecimal.class);
         boolean rewarded = killer != null && giveReward(killer, amount.doubleValue());
-        announceVictory(killer, rewarded ? amount : BigDecimal.ZERO);
+        announceVictory(server, killer, rewarded ? amount : BigDecimal.ZERO);
         return true;
     }
 
-    private void announceVictory(EntityPlayerMP killer, BigDecimal paidAmount) {
+    private void announceVictory(MinecraftServer server, ServerPlayer killer, BigDecimal paidAmount) {
         boolean rewarded = paidAmount.signum() > 0;
-        String playerName = killer == null ? "неизвестный игрок" : killer.getCommandSenderName();
+        String playerName = killer == null ? "неизвестный игрок" : killer.getGameProfile().getName();
         String amount = rewarded ? paidAmount.stripTrailingZeros().toPlainString() : "";
-        ChatComponentText common = phrases.message(rewarded ? PortalPhrases.REWARD_MESSAGE : PortalPhrases.DEFEAT_MESSAGE,
+        Component common = phrases.message(rewarded ? PortalPhrases.REWARD_MESSAGE : PortalPhrases.DEFEAT_MESSAGE,
                 "player", playerName, "money", amount);
-        ChatComponentText personal = phrases.message(rewarded ? PortalPhrases.REWARD_KILLER_MESSAGE : PortalPhrases.DEFEAT_KILLER_MESSAGE,
+        Component personal = phrases.message(rewarded ? PortalPhrases.REWARD_KILLER_MESSAGE : PortalPhrases.DEFEAT_KILLER_MESSAGE,
                 "player", playerName, "money", amount);
-
-        MinecraftServer server = MinecraftServer.getServer();
-        server.addChatMessage(common);
-        for (Object onlinePlayer : server.getConfigurationManager().playerEntityList) {
-            EntityPlayerMP recipient = (EntityPlayerMP) onlinePlayer;
-            recipient.addChatMessage(recipient == killer ? personal : common);
+        server.sendSystemMessage(common);
+        for (ServerPlayer recipient : server.getPlayerList().getPlayers()) {
+            recipient.sendSystemMessage(recipient == killer ? personal : common);
         }
     }
 
-    private boolean giveReward(EntityPlayerMP killer, double amount) {
-        if (amount <= 0.0D || !Double.isFinite(amount)) {
+    private boolean giveReward(ServerPlayer killer, double amount) {
+        if (amount <= 0 || !Double.isFinite(amount)) {
             return false;
         }
-
-        String providerId = config.get(PortalConfig.ECONOMY_PROVIDER, String.class);
-        EconomyProvider provider = EconomyProviders.get(providerId);
+        String id = config.get(PortalConfig.ECONOMY_PROVIDER, String.class);
+        EconomyProvider provider = EconomyProviders.get(id);
         if (provider == null) {
             return false;
         }
-
         try {
-            return provider.deposit(killer.getUniqueID(), killer.getCommandSenderName(), amount);
-        } catch (RuntimeException | LinkageError e) {
-            LOGGER.warn("Could not give the dragon reward through economy provider " + providerId, e);
+            return provider.deposit(killer.getUUID(), killer.getGameProfile().getName(), amount);
+        } catch (RuntimeException | LinkageError failure) {
+            LOGGER.warn("Could not give the dragon reward through economy provider {}", id, failure);
             return false;
         }
     }
 
     @SubscribeEvent
-    public void onPlayerTick(TickEvent.PlayerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.player instanceof EntityPlayerMP)
-                || event.player instanceof FakePlayer) {
+    public void onPlayerTick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || player instanceof FakePlayer) {
             return;
         }
-
-        EntityPlayerMP player = (EntityPlayerMP) event.player;
-        PortalData data = PortalData.get();
+        PortalData data = PortalData.get(player.serverLevel().getServer());
         if (data.isDragonDefeated() || !isInsidePortal(player, data)) {
             PortalVisit visit = portalVisits.get(player);
             if (visit != null) {
@@ -110,55 +101,37 @@ public class PortalEvents {
             }
             return;
         }
-
         PortalVisit visit = portalVisits.computeIfAbsent(player, ignored -> new PortalVisit());
-        if (!visit.inside && player.ticksExisted - visit.lastNoticeTick >= NOTICE_INTERVAL_TICKS) {
-            player.addChatMessage(phrases.message(PortalPhrases.INACTIVE_PORTAL_MESSAGE,
-                    "player", player.getCommandSenderName()));
-            visit.lastNoticeTick = player.ticksExisted;
+        if (!visit.inside && player.tickCount - visit.lastNoticeTick >= NOTICE_INTERVAL_TICKS) {
+            player.sendSystemMessage(phrases.message(PortalPhrases.INACTIVE_PORTAL_MESSAGE,
+                    "player", player.getGameProfile().getName()));
+            visit.lastNoticeTick = player.tickCount;
         }
         visit.inside = true;
     }
 
-    private boolean isInsidePortal(EntityPlayerMP player, PortalData data) {
-        World world = player.worldObj;
-        int dimension = world.provider.dimensionId;
-        AxisAlignedBB bounds = player.boundingBox;
-        for (Object candidate : world.getEntitiesWithinAABB(PortalFrameCollider.class, bounds)) {
-            if (((PortalFrameCollider) candidate).intersectsOpening(bounds)) {
-                return true;
-            }
+    private boolean isInsidePortal(ServerPlayer player, PortalData data) {
+        ServerLevel level = player.serverLevel();
+        AABB bounds = player.getBoundingBox();
+        if (PortalFrameBlock.intersectsPortal(level, bounds)) {
+            return true;
         }
-        int minX = MathHelper.floor_double(bounds.minX + BLOCK_CONTACT_EPSILON);
-        int minY = MathHelper.floor_double(bounds.minY + BLOCK_CONTACT_EPSILON);
-        int minZ = MathHelper.floor_double(bounds.minZ + BLOCK_CONTACT_EPSILON);
-        int maxX = MathHelper.floor_double(bounds.maxX - BLOCK_CONTACT_EPSILON);
-        int maxY = MathHelper.floor_double(bounds.maxY - BLOCK_CONTACT_EPSILON);
-        int maxZ = MathHelper.floor_double(bounds.maxZ - BLOCK_CONTACT_EPSILON);
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                for (int y = minY; y <= maxY; y++) {
-                    if (!world.blockExists(x, y, z)) {
-                        continue;
-                    }
-                    Block block = world.getBlock(x, y, z);
-                    if (block instanceof PortalFrameBlock && ((PortalFrameBlock) block).intersectsPortal(world, x, y, z, bounds)) {
-                        return true;
-                    }
-                    if (data.containsPortalBlock(dimension, x, y, z)) {
-                        return true;
-                    }
-                }
+        if (data.getPortals().isEmpty()) {
+            return false;
+        }
+        AABB inside = bounds.deflate(BLOCK_CONTACT_EPSILON);
+        for (BlockPos pos : BlockPos.betweenClosed(Mth.floor(inside.minX), Mth.floor(inside.minY), Mth.floor(inside.minZ),
+                Mth.floor(inside.maxX), Mth.floor(inside.maxY), Mth.floor(inside.maxZ))) {
+            if (data.containsPortalBlock(level.dimension(), pos.getX(), pos.getY(), pos.getZ())) {
+                return true;
             }
         }
         return false;
     }
 
     @SubscribeEvent
-    public void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && DimensionManager.getWorld(0) != null) {
-            PortalData.get().updatePortals();
-        }
+    public void onServerTick(ServerTickEvent.Post event) {
+        PortalData.get(event.getServer()).updatePortals(event.getServer());
     }
 
     private static final class PortalVisit {

@@ -1,228 +1,173 @@
 package ru.spark108.autoendportal.client;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.math.Axis;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
-import net.minecraft.client.resources.IResourceManager;
-import net.minecraft.client.resources.IResourceManagerReloadListener;
-import net.minecraft.item.ItemStack;
-import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.client.IItemRenderer;
-import net.minecraftforge.client.model.obj.GroupObject;
-import net.minecraftforge.client.model.obj.WavefrontObject;
-import org.lwjgl.opengl.GL11;
+import net.minecraft.client.ParticleStatus;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
+import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import ru.spark108.autoendportal.AutoEndPortalMod;
 import ru.spark108.autoendportal.PortalFrameBlock;
+import ru.spark108.autoendportal.PortalFrameCollider;
+import ru.spark108.autoendportal.PortalFrameTile;
 
-import java.util.Arrays;
-import java.util.List;
-
-final class PortalFrameRenderer extends TileEntitySpecialRenderer
-        implements IItemRenderer, IResourceManagerReloadListener {
-    private static final ResourceLocation MODEL = new ResourceLocation(AutoEndPortalMod.ID, "models/end_gate.obj");
-    private static final ResourceLocation TEXTURE = new ResourceLocation(AutoEndPortalMod.ID, "models/end_gate.png");
-    // Keep triangles intact across the 65,536-vertex Tessellator buffer boundary.
-    private static final int FACES_PER_BATCH = 16_384;
+final class PortalFrameRenderer extends SimplePreparableReloadListener<PortalFrameModel>
+        implements BlockEntityRenderer<PortalFrameTile> {
+    private static final ResourceLocation MODEL =
+            ResourceLocation.fromNamespaceAndPath(AutoEndPortalMod.ID, "models/end_gate.obj");
+    private static final ResourceLocation TEXTURE =
+            ResourceLocation.fromNamespaceAndPath(AutoEndPortalMod.ID, "models/end_gate.png");
     private static final float ITEM_SCALE = 0.235F;
+    // The top halo extends above the solid crown.
+    private static final double RENDER_HEIGHT = 4.5D;
     private static final int TURN_TICKS = 200;
     // The top left 896 x 896 pixels of the 1024 x 1024 atlas hold the vortex.
     private static final float VORTEX_CENTER = 448.0F / 1024.0F;
-    private static final int FRAME = 0, SURFACE = 1, GLOW = 2, LIST_COUNT = 3;
-    private int lists;
+    private static final RenderType FRAME = layer("frame", VertexFormat.Mode.TRIANGLES, RenderStateShard.NO_TRANSPARENCY);
+    private static final RenderType HALO = layer("halo", VertexFormat.Mode.TRIANGLES, RenderStateShard.ADDITIVE_TRANSPARENCY);
+    private static final RenderType SPARKS = layer("sparks", VertexFormat.Mode.QUADS, RenderStateShard.LIGHTNING_TRANSPARENCY);
 
-    @Override
-    public void renderTileEntityAt(TileEntity tile, double x, double y, double z, float partialTick) {
-        int metadata = tile.getWorldObj().getBlockMetadata(tile.xCoord, tile.yCoord, tile.zCoord);
-        GL11.glPushMatrix();
-        try {
-            GL11.glTranslated(x + 0.5D, y, z + 0.5D);
-            GL11.glRotatef((metadata & PortalFrameBlock.ROTATION_MASK) * 90.0F, 0.0F, 1.0F, 0.0F);
-            double ticks = tile.getWorldObj().getTotalWorldTime() + (double) partialTick;
-            renderModel((metadata & PortalFrameBlock.ACTIVE) != 0, ticks);
-        } finally {
-            GL11.glPopMatrix();
-        }
+    private PortalFrameModel model;
+
+    private static RenderType layer(String name, VertexFormat.Mode mode, RenderStateShard.TransparencyStateShard blend) {
+        // The atlas has baked shading. Use lightmap and fog without diffuse lighting.
+        return RenderType.create(AutoEndPortalMod.ID + "_" + name, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
+                mode, 1536, RenderType.CompositeState.builder()
+                        .setShaderState(RenderStateShard.RENDERTYPE_TEXT_SHADER)
+                        .setTextureState(new RenderStateShard.TextureStateShard(TEXTURE, true, false))
+                        .setLightmapState(RenderStateShard.LIGHTMAP)
+                        .setTransparencyState(blend)
+                        .setCullState(mode == VertexFormat.Mode.QUADS ? RenderStateShard.NO_CULL : RenderStateShard.CULL)
+                        .setWriteMaskState(blend == RenderStateShard.NO_TRANSPARENCY
+                                ? RenderStateShard.COLOR_DEPTH_WRITE : RenderStateShard.COLOR_WRITE)
+                        .createCompositeState(false));
     }
 
     @Override
-    public boolean handleRenderType(ItemStack item, ItemRenderType type) {
-        return type != ItemRenderType.FIRST_PERSON_MAP;
+    protected PortalFrameModel prepare(ResourceManager resources, ProfilerFiller profiler) {
+        try (BufferedReader input = resources.openAsReader(MODEL)) {
+            return PortalFrameModel.read(input);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read " + MODEL, e);
+        }
     }
 
     @Override
-    public boolean shouldUseRenderHelper(ItemRenderType type, ItemStack item, ItemRendererHelper helper) {
-        return true;
+    protected void apply(PortalFrameModel prepared, ResourceManager resources, ProfilerFiller profiler) {
+        model = prepared;
     }
 
     @Override
-    public void renderItem(ItemRenderType type, ItemStack item, Object... data) {
-        GL11.glPushMatrix();
-        try {
-            if (type == ItemRenderType.EQUIPPED || type == ItemRenderType.EQUIPPED_FIRST_PERSON) {
-                GL11.glTranslatef(0.5F, 0.0F, 0.5F);
-            } else {
-                GL11.glTranslatef(0.0F, -0.5F, 0.0F);
-            }
-            GL11.glScalef(ITEM_SCALE, ITEM_SCALE, ITEM_SCALE);
-            renderModel(false, 0);
-        } finally {
-            GL11.glPopMatrix();
-        }
+    public AABB getRenderBoundingBox(PortalFrameTile tile) {
+        BlockPos pos = tile.getBlockPos();
+        double radius = PortalFrameCollider.RADIUS;
+        return new AABB(0.5D - radius, 0, 0.5D - radius, 0.5D + radius, RENDER_HEIGHT, 0.5D + radius).move(pos);
     }
 
-    private void renderModel(boolean active, double ticks) {
-        if (lists == 0) {
-            lists = compile(new WavefrontObject(MODEL));
+    @Override
+    public void render(PortalFrameTile tile, float partialTick, PoseStack pose,
+                       MultiBufferSource buffers, int packedLight, int packedOverlay) {
+        if (model == null || tile.getLevel() == null) {
+            return;
         }
-        float lightX = OpenGlHelper.lastBrightnessX;
-        float lightY = OpenGlHelper.lastBrightnessY;
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
+        BlockState state = tile.getBlockState();
+        pose.pushPose();
         try {
-            Minecraft.getMinecraft().getTextureManager().bindTexture(TEXTURE);
-            // The atlas contains baked shading. The frame still receives the world's light map.
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glColor4f(1, 1, 1, 1);
-            GL11.glCallList(lists + FRAME);
-            if (active) {
-                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
-                renderActive(lists, ticks, Minecraft.getMinecraft().gameSettings.particleSetting);
-            }
-        } finally {
-            if (active) {
-                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, lightX, lightY);
-            }
-            GL11.glPopAttrib();
-        }
-    }
-
-    private static void renderActive(int lists, double ticks, int particleSetting) {
-        double turn = (ticks % TURN_TICKS) / TURN_TICKS;
-        // Rotate only the UVs. The opening and its depth buffer footprint stay fixed.
-        GL11.glMatrixMode(GL11.GL_TEXTURE);
-        GL11.glPushMatrix();
-        try {
-            GL11.glTranslatef(VORTEX_CENTER, VORTEX_CENTER, 0);
-            GL11.glRotated(turn * 360, 0, 0, 1);
-            GL11.glTranslatef(-VORTEX_CENTER, -VORTEX_CENTER, 0);
-            GL11.glCallList(lists + SURFACE);
-        } finally {
-            GL11.glPopMatrix();
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        }
-        GL11.glCallList(lists + GLOW);
-        if (particleSetting < 2) {
-            renderSparks(turn, particleSetting == 0 ? 72 : 32);
-        }
-    }
-
-    private static void renderSparks(double turn, int count) {
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
-        try {
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-            GL11.glDisable(GL11.GL_ALPHA_TEST);
-            GL11.glDisable(GL11.GL_CULL_FACE);
-            GL11.glDepthMask(false);
-
-            Tessellator tessellator = Tessellator.instance;
-            tessellator.startDrawingQuads();
-            for (int i = 0; i < count; i++) {
-                // Stagger the orbits and lifetimes without creating particle entities.
-                double life = (i * 0.61803398875 + turn * (2 + i % 3)) % 1;
-                double angle = 2 * Math.PI * (turn + i * 0.232 + life * life * 0.48);
-                double radius = 0.96 - 0.76 * life;
-                double x = Math.cos(angle) * radius;
-                double y = 1.58 + Math.sin(angle) * radius * (1.32 - 0.32 * life);
-                double fade = Math.sin(Math.PI * life);
-                double depth = 0.03 + fade * (0.18 + 0.11 * (i % 5));
-                boolean star = i % 7 == 0;
-                double size = (star ? 0.085 : 0.038 + 0.01 * (i % 4)) * (0.5 + 0.5 * fade);
-                int color = star ? 0xECFFFF : (i % 2 == 0 ? 0x52FFF0 : 0xE585FF);
-                tessellator.setColorRGBA_I(color, (int) (255 * fade));
-                spark(tessellator, x, y, depth, size, star);
-                spark(tessellator, x, y, -depth, size, star);
-            }
-            tessellator.draw();
-        } finally {
-            GL11.glPopAttrib();
-        }
-    }
-
-    private static void spark(Tessellator tessellator, double x, double y, double z, double size, boolean star) {
-        // Two 128px sprites along the bottom of the atlas, inset by one pixel.
-        double u = (star ? 576 : 448) / 1024.0;
-        double left = u + 1 / 1024.0, right = u + 127 / 1024.0;
-        double top = 897 / 1024.0, bottom = 1023 / 1024.0;
-        tessellator.addVertexWithUV(x - size, y - size, z, left, bottom);
-        tessellator.addVertexWithUV(x + size, y - size, z, right, bottom);
-        tessellator.addVertexWithUV(x + size, y + size, z, right, top);
-        tessellator.addVertexWithUV(x - size, y + size, z, left, top);
-    }
-
-    private static int compile(WavefrontObject model) {
-        int lists = GL11.glGenLists(LIST_COUNT);
-        try {
-            compileList(model, lists + FRAME, "frame");
-            compileList(model, lists + SURFACE, "surface");
-            compileList(model, lists + GLOW, "active", "halo");
-            return lists;
-        } catch (RuntimeException e) {
-            GL11.glDeleteLists(lists, LIST_COUNT);
-            throw e;
-        }
-    }
-
-    private static void compileList(WavefrontObject model, int list, String... names) {
-        List<String> groups = Arrays.asList(names);
-        GL11.glNewList(list, GL11.GL_COMPILE);
-        try {
-            for (GroupObject group : model.groupObjects) {
-                if (!groups.contains(group.name)) {
-                    continue;
-                }
-                if ("halo".equals(group.name)) {
-                    renderHalos(group);
-                } else {
-                    drawGroup(group);
+            pose.translate(0.5F, 0.0F, 0.5F);
+            pose.mulPose(Axis.YP.rotationDegrees(state.getValue(PortalFrameBlock.FACING).get2DDataValue() * 90.0F));
+            Matrix4f matrix = pose.last().pose();
+            VertexConsumer solid = buffers.getBuffer(FRAME);
+            draw(model.frame(), solid, matrix, packedLight, 0);
+            if (state.getValue(PortalFrameBlock.ACTIVE)) {
+                double turn = ((tile.getLevel().getGameTime() % TURN_TICKS) + (double) partialTick) / TURN_TICKS;
+                draw(model.surface(), solid, matrix, LightTexture.FULL_BRIGHT, turn * Math.TAU);
+                draw(model.active(), solid, matrix, LightTexture.FULL_BRIGHT, 0);
+                draw(model.halo(), buffers.getBuffer(HALO), matrix, LightTexture.FULL_BRIGHT, 0);
+                ParticleStatus particles = Minecraft.getInstance().options.particles().get();
+                if (particles != ParticleStatus.MINIMAL) {
+                    renderSparks(buffers.getBuffer(SPARKS), matrix, turn, particles == ParticleStatus.ALL ? 72 : 32);
                 }
             }
         } finally {
-            GL11.glEndList();
+            pose.popPose();
         }
     }
 
-    private static void renderHalos(GroupObject group) {
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+    void renderItem(PoseStack pose, MultiBufferSource buffers, int light) {
+        if (model == null) {
+            return;
+        }
+        pose.pushPose();
         try {
-            GL11.glEnable(GL11.GL_CULL_FACE);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
-            GL11.glDepthMask(false);
-            drawGroup(group);
+            pose.translate(0.5F, 0.0F, 0.5F);
+            pose.scale(ITEM_SCALE, ITEM_SCALE, ITEM_SCALE);
+            draw(model.frame(), buffers.getBuffer(FRAME), pose.last().pose(), light, 0);
         } finally {
-            GL11.glPopAttrib();
+            pose.popPose();
         }
     }
 
-    private static void drawGroup(GroupObject group) {
-        Tessellator tessellator = Tessellator.instance;
-        for (int first = 0; first < group.faces.size(); first += FACES_PER_BATCH) {
-            int end = Math.min(first + FACES_PER_BATCH, group.faces.size());
-            tessellator.startDrawing(group.glDrawingMode);
-            for (int face = first; face < end; face++) {
-                group.faces.get(face).addFaceForRender(tessellator, 0.0F);
+    private static void draw(float[] mesh, VertexConsumer buffer, Matrix4f pose, int light, double angle) {
+        float cos = (float) Math.cos(angle);
+        float sin = (float) Math.sin(angle);
+        Vector3f vertex = new Vector3f();
+        for (int i = 0; i < mesh.length; i += 5) {
+            pose.transformPosition(mesh[i], mesh[i + 1], mesh[i + 2], vertex);
+            float u = mesh[i + 3], v = mesh[i + 4];
+            if (angle != 0) {
+                // Rotate only the UVs, keeping the opening and its depth footprint stationary.
+                float du = u - VORTEX_CENTER, dv = v - VORTEX_CENTER;
+                u = VORTEX_CENTER + du * cos - dv * sin;
+                v = VORTEX_CENTER + du * sin + dv * cos;
             }
-            tessellator.draw();
+            buffer.addVertex(vertex.x, vertex.y, vertex.z).setColor(-1).setUv(u, v).setLight(light);
         }
     }
 
-    @Override
-    public void onResourceManagerReload(IResourceManager resources) {
-        if (lists != 0) {
-            GL11.glDeleteLists(lists, LIST_COUNT);
-            lists = 0;
+    private static void renderSparks(VertexConsumer buffer, Matrix4f pose, double turn, int count) {
+        for (int i = 0; i < count; i++) {
+            double life = (i * 0.61803398875 + turn * (2 + i % 3)) % 1;
+            double angle = Math.TAU * (turn + i * 0.232 + life * life * 0.48);
+            double radius = 0.96 - 0.76 * life;
+            float x = (float) (Math.cos(angle) * radius);
+            float y = (float) (1.58 + Math.sin(angle) * radius * (1.32 - 0.32 * life));
+            double fade = Math.sin(Math.PI * life);
+            float depth = (float) (0.03 + fade * (0.18 + 0.11 * (i % 5)));
+            boolean star = i % 7 == 0;
+            float size = (float) ((star ? 0.085 : 0.038 + 0.01 * (i % 4)) * (0.5 + 0.5 * fade));
+            int rgb = star ? 0xECFFFF : (i % 2 == 0 ? 0x52FFF0 : 0xE585FF);
+            int color = ((int) (255 * fade) << 24) | rgb;
+            spark(buffer, pose, x, y, depth, size, star, color);
+            spark(buffer, pose, x, y, -depth, size, star, color);
         }
+    }
+
+    private static void spark(VertexConsumer buffer, Matrix4f pose, float x, float y, float z, float size,
+                              boolean star, int color) {
+        float u = (star ? 576 : 448) / 1024.0F;
+        float left = u + 1 / 1024.0F, right = u + 127 / 1024.0F;
+        float top = 897 / 1024.0F, bottom = 1023 / 1024.0F;
+        buffer.addVertex(pose, x - size, y - size, z).setColor(color).setUv(left, bottom).setLight(LightTexture.FULL_BRIGHT);
+        buffer.addVertex(pose, x + size, y - size, z).setColor(color).setUv(right, bottom).setLight(LightTexture.FULL_BRIGHT);
+        buffer.addVertex(pose, x + size, y + size, z).setColor(color).setUv(right, top).setLight(LightTexture.FULL_BRIGHT);
+        buffer.addVertex(pose, x - size, y + size, z).setColor(color).setUv(left, top).setLight(LightTexture.FULL_BRIGHT);
     }
 }

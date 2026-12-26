@@ -1,22 +1,21 @@
 package ru.spark108.autoendportal;
 
-import cpw.mods.fml.relauncher.Side;
-import cpw.mods.fml.relauncher.SideOnly;
-import net.minecraft.entity.Entity;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.AxisAlignedBB;
-import net.minecraft.util.MathHelper;
-import net.minecraft.world.World;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.entity.PartEntity;
 
 /**
- * Minecraft only asks blocks in the movement path for collision boxes. The two
- * pillars can be several blocks away from the anchor, so expose them through
- * the world's multipart entity query without putting blocks in adjacent cells.
+ * The frame extends beyond the anchor block and its neighbours. Multipart
+ * collision boxes let the jambs block movement without replacing nearby blocks.
  */
 public final class PortalFrameCollider extends Entity {
-    static final double RADIUS = 1.875D;
-    static final double HEIGHT = 4.25D;
-    static final double OFFSET_Y = 2.0D;
+    public static final double RADIUS = 1.875D;
+    public static final double HEIGHT = 4.25D;
 
     // Model units (1/16 block): inner edge, bottom, outer edge, top, half depth.
     private static final double[][] SPANS = {
@@ -40,50 +39,59 @@ public final class PortalFrameCollider extends Entity {
     };
 
     private final Part[] parts = new Part[SPANS.length + 2 * SIDES.length];
-    private int axis = -1;
+    private AABB opening;
+    private boolean alongX;
 
-    public PortalFrameCollider(World world) {
-        super(world);
-        noClip = true;
-        isImmuneToFire = true;
+    public PortalFrameCollider(EntityType<? extends PortalFrameCollider> type, Level level) {
+        super(type, level);
+        noPhysics = true;
         setInvisible(true);
         for (int i = 0; i < parts.length; i++) {
-            parts[i] = new Part(world);
+            parts[i] = new Part(this);
+        }
+        // Like EnderDragon, reserve consecutive ids so client and server agree on part ids.
+        setId(ENTITY_COUNTER.getAndAdd(parts.length + 1) + 1);
+    }
+
+    @Override
+    public void setId(int id) {
+        super.setId(id);
+        for (int i = 0; i < parts.length; i++) {
+            parts[i].setId(id + i + 1);
         }
     }
 
     @Override
-    @SideOnly(Side.CLIENT)
-    public void setPositionAndRotation2(double x, double y, double z, float yaw, float pitch, int steps) {
-        // Vanilla pushes an entity above blocks intersecting its outer box. Walls can
-        // overlap this box. Keep the parts on the anchor, dropping the 1/64 teleport bias.
-        setPosition(x, MathHelper.floor_double(y), z);
-    }
-
-    @Override
-    public void setPosition(double x, double y, double z) {
-        super.setPosition(x, y, z);
-        // Entity's constructor calls this method before the parts are initialized.
+    public void setPos(double x, double y, double z) {
+        super.setPos(x, y, z);
+        // Also called during the Entity constructor, before parts have been created.
         if (parts != null) {
-            boundingBox.setBounds(x - RADIUS, y - OFFSET_Y, z - RADIUS,
-                    x + RADIUS, y - OFFSET_Y + HEIGHT, z + RADIUS);
-            axis = -1;
+            opening = null;
             updateParts();
         }
     }
 
+    @Override
+    public void tick() {
+        updateParts();
+    }
+
     private void updateParts() {
-        int x = MathHelper.floor_double(posX);
-        int y = MathHelper.floor_double(posY - OFFSET_Y);
-        int z = MathHelper.floor_double(posZ);
-        if (!worldObj.blockExists(x, y, z)) {
+        if (!level().isLoaded(blockPosition())) {
+            opening = null;
             return;
         }
-        int current = worldObj.getBlockMetadata(x, y, z) & 1;
-        if (current == axis) {
+        BlockState state = level().getBlockState(blockPosition());
+        if (!state.is(AutoEndPortalMod.FRAME.get())) {
+            opening = null;
             return;
         }
-        axis = current;
+        boolean current = PortalFrameBlock.alongX(state);
+        if (opening != null && alongX == current) {
+            return;
+        }
+        alongX = current;
+        opening = PortalFrameBlock.opening(blockPosition(), current);
         int index = 0;
         for (double[] span : SPANS) {
             positionPart(parts[index++], span, false);
@@ -98,79 +106,67 @@ public final class PortalFrameCollider extends Entity {
         double low = (mirror ? -box[2] : box[0]) / 16;
         double high = (mirror ? -box[0] : box[2]) / 16;
         double depth = box[4] / 16;
-        double bottom = posY - OFFSET_Y + box[1] / 16;
-        double top = posY - OFFSET_Y + box[3] / 16;
-        AxisAlignedBB bounds = part.boundingBox;
-        if (axis == 0) {
-            bounds.setBounds(posX + low, bottom, posZ - depth, posX + high, top, posZ + depth);
-        } else {
-            bounds.setBounds(posX - depth, bottom, posZ + low, posX + depth, top, posZ + high);
-        }
-        part.posX = (bounds.minX + bounds.maxX) / 2;
-        part.posY = bottom;
-        part.posZ = (bounds.minZ + bounds.maxZ) / 2;
+        double bottom = getY() + box[1] / 16;
+        double top = getY() + box[3] / 16;
+        AABB bounds = alongX
+                ? new AABB(getX() + low, bottom, getZ() - depth, getX() + high, top, getZ() + depth)
+                : new AABB(getX() - depth, bottom, getZ() + low, getX() + depth, top, getZ() + high);
+        part.setPos((bounds.minX + bounds.maxX) / 2, bottom, (bounds.minZ + bounds.maxZ) / 2);
+        part.setBoundingBox(bounds);
+    }
+
+    boolean intersectsOpening(AABB bounds) {
+        return isAlive() && opening != null && opening.intersects(bounds);
     }
 
     @Override
-    public Entity[] getParts() {
+    public boolean isMultipartEntity() {
+        return true;
+    }
+
+    @Override
+    public PartEntity<?>[] getParts() {
         return parts;
     }
 
-    boolean intersectsOpening(AxisAlignedBB bounds) {
-        int x = MathHelper.floor_double(posX);
-        int y = MathHelper.floor_double(posY - OFFSET_Y);
-        int z = MathHelper.floor_double(posZ);
-        return !isDead && PortalFrameBlock.opening(x, y, z, axis).intersectsWith(bounds);
-    }
-
     @Override
-    public void onUpdate() {
-        updateParts();
-    }
-
-    @Override
-    public boolean isInRangeToRenderDist(double distance) {
+    public boolean shouldRenderAtSqrDistance(double distance) {
         return false;
     }
 
     @Override
-    public boolean writeToNBTOptional(NBTTagCompound tag) {
-        // The owning tile creates one transient collider when its chunk loads.
-        return false;
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
     }
 
     @Override
-    protected void entityInit() {
+    protected void readAdditionalSaveData(CompoundTag tag) {
     }
 
     @Override
-    protected void readEntityFromNBT(NBTTagCompound tag) {
+    protected void addAdditionalSaveData(CompoundTag tag) {
     }
 
-    @Override
-    protected void writeEntityToNBT(NBTTagCompound tag) {
-    }
-
-    private final class Part extends Entity {
-        Part(World world) {
-            super(world);
+    private static final class Part extends PartEntity<PortalFrameCollider> {
+        Part(PortalFrameCollider parent) {
+            super(parent);
+            noPhysics = true;
         }
 
         @Override
-        public AxisAlignedBB getBoundingBox() {
-            return PortalFrameCollider.this.isDead ? null : boundingBox;
+        public boolean canBeCollidedWith() {
+            return getParent().isAlive() && getParent().opening != null;
         }
 
         @Override
-        protected void entityInit() {
+        protected void defineSynchedData(SynchedEntityData.Builder builder) {
         }
 
         @Override
-        protected void readEntityFromNBT(NBTTagCompound tag) {
+        protected void readAdditionalSaveData(CompoundTag tag) {
         }
 
         @Override
-        protected void writeEntityToNBT(NBTTagCompound tag) {
+        protected void addAdditionalSaveData(CompoundTag tag) {
         }
     }
 }

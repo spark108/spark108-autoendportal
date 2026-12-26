@@ -1,20 +1,23 @@
 package ru.spark108.autoendportal;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.stream.IntStream;
-import net.minecraft.world.WorldServer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import ru.spark108.core.selection.Selection;
 
 final class PortalSelection {
     private PortalSelection() {
     }
 
-    static PortalArea register(Selection selection, WorldServer world, PortalData data, PortalPhrases phrases) {
+    static PortalArea register(Selection selection, ServerLevel world, PortalData data, PortalPhrases phrases)
+            throws CommandSyntaxException {
         int y = selection.minY;
         if (y != selection.maxY || (!selection.isCuboid() && !selection.isCylinder())) {
             throw phrases.error("command.selectionShape");
         }
-        if (y < 0 || y >= world.getHeight() || selection.minX < -30000000 || selection.minZ < -30000000
-                || selection.maxX >= 30000000 || selection.maxZ >= 30000000) {
+        if (!world.isInWorldBounds(new BlockPos(selection.minX, y, selection.minZ))
+                || !world.isInWorldBounds(new BlockPos(selection.maxX, y, selection.maxZ))) {
             throw phrases.error("command.selectionBounds");
         }
 

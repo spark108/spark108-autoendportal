@@ -1,8 +1,10 @@
 package ru.spark108.autoendportal;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import java.util.regex.Pattern;
-import net.minecraft.command.CommandException;
-import net.minecraft.util.ChatComponentText;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import ru.spark108.core.ConfigManager;
 import ru.spark108.core.ConfigurationSection;
 
@@ -73,11 +75,11 @@ final class PortalPhrases {
         return COLOR_CODE.matcher(text).replaceAll("\u00a7$1");
     }
 
-    ChatComponentText message(String key, Object... replacements) {
-        return new ChatComponentText(text(key, replacements));
+    MutableComponent message(String key, Object... replacements) {
+        return Component.literal(text(key, replacements));
     }
 
-    CommandException error(String key, Object... replacements) {
-        return new CommandException("%s", text(key, replacements));
+    CommandSyntaxException error(String key, Object... replacements) {
+        return new SimpleCommandExceptionType(message(key, replacements)).create();
     }
 }

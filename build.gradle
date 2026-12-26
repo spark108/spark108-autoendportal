@@ -1,43 +1,60 @@
-buildscript {
-	repositories {
-		mavenCentral()
-		maven {
-			name 'forge'
-			url 'https://maven.minecraftforge.net'
-		}
-	}
-	dependencies {
-		classpath('com.anatawa12.forge:ForgeGradle:1.2-1.1.+') {
-			changing = true
-		}
-	}
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.141'
 }
 
-apply plugin: 'forge'
+group = 'ru.spark108'
+version = '1.2.0'
+base.archivesName = "Spark108-AutoEndPortal-neoforge-1.21.1"
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories { mavenCentral() }
+
+neoForge {
+    version = '21.1.248'
+
+    parchment {
+        minecraftVersion = '1.21.1'
+        mappingsVersion = '2024.11.17'
+    }
+
+    mods {
+        spark108autoendportal {
+            sourceSet sourceSets.main
+        }
+    }
+
+    runs {
+        client { client() }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+}
 
 dependencies {
-	implementation files('lib/Spark108-Core-1.2-dev.jar')
+    implementation 'ru.spark108:Spark108-Core:1.2.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-[compileJava, compileTestJava]*.options*.encoding = 'UTF-8'
-
-sourceCompatibility = '1.8'
-targetCompatibility = '1.8'
-
-version = "1.2"
-archivesBaseName = "Spark108-AutoEndPortal"
-
-minecraft {
-	version = "1.7.10-10.13.4.1614-1.7.10"
-	runDir = "run"
-	replace '@VERSION@', project.version.toString()
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }
 
-def devJar = tasks.register('devJar', Jar) {
-	archiveClassifier.set('dev')
-	from sourceSets.main.output
+processResources {
+    def modVersion = project.version
+    inputs.property 'version', modVersion
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand version: modVersion
+    }
 }
 
-tasks.named('assemble') {
-	dependsOn devJar
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.main.runtimeClasspath
+
+test {
+    useJUnitPlatform()
+    workingDir = temporaryDir
 }

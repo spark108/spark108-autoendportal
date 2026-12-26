@@ -1,21 +1,63 @@
 package ru.spark108.autoendportal.client;
 
-import cpw.mods.fml.client.registry.ClientRegistry;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.IReloadableResourceManager;
-import net.minecraft.item.Item;
-import net.minecraftforge.client.MinecraftForgeClient;
+import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.NoopRenderer;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
+import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import ru.spark108.autoendportal.AutoEndPortalMod;
-import ru.spark108.autoendportal.CommonProxy;
-import ru.spark108.autoendportal.PortalFrameTile;
 
-public class ClientProxy extends CommonProxy {
-    @Override
-    public void registerRenderers() {
-        PortalFrameRenderer renderer = new PortalFrameRenderer();
-        ClientRegistry.bindTileEntitySpecialRenderer(PortalFrameTile.class, renderer);
-        MinecraftForgeClient.registerItemRenderer(Item.getItemFromBlock(AutoEndPortalMod.FRAME), renderer);
-        IReloadableResourceManager resources = (IReloadableResourceManager) Minecraft.getMinecraft().getResourceManager();
-        resources.registerReloadListener(renderer);
+@EventBusSubscriber(modid = AutoEndPortalMod.ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+public final class ClientProxy {
+    private static final PortalFrameRenderer FRAME_RENDERER = new PortalFrameRenderer();
+
+    private ClientProxy() {
+    }
+
+    @SubscribeEvent
+    public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(AutoEndPortalMod.FRAME_TILE.get(), context -> FRAME_RENDERER);
+        event.registerEntityRenderer(AutoEndPortalMod.COLLIDER.get(), NoopRenderer::new);
+    }
+
+    @SubscribeEvent
+    public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener(FRAME_RENDERER);
+    }
+
+    @SubscribeEvent
+    public static void registerItemExtensions(RegisterClientExtensionsEvent event) {
+        event.registerItem(new IClientItemExtensions() {
+            private BlockEntityWithoutLevelRenderer renderer;
+
+            @Override
+            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                if (renderer == null) {
+                    renderer = new FrameItemRenderer(Minecraft.getInstance());
+                }
+                return renderer;
+            }
+        }, AutoEndPortalMod.FRAME.get().asItem());
+    }
+
+    private static final class FrameItemRenderer extends BlockEntityWithoutLevelRenderer {
+        FrameItemRenderer(Minecraft minecraft) {
+            super(minecraft.getBlockEntityRenderDispatcher(), minecraft.getEntityModels());
+        }
+
+        @Override
+        public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack pose,
+                                 MultiBufferSource buffers, int light, int overlay) {
+            FRAME_RENDERER.renderItem(pose, buffers, light);
+        }
     }
 }

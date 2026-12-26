@@ -1,0 +1,31 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="LuxinfineTeam License Version 2.2"
+
+[[mods]]
+modId="spark108autoendportal"
+version="${version}"
+displayName="Spark108-AutoEndPortal"
+authors="Spark108"
+description="Активация порталов после победы над драконом Энда и награда за первую победу."
+
+[[dependencies.spark108autoendportal]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.248,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.spark108autoendportal]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.spark108autoendportal]]
+modId="spark108core"
+type="required"
+versionRange="[1.2.0,)"
+ordering="AFTER"
+side="BOTH"

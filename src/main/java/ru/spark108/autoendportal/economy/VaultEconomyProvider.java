@@ -13,7 +13,7 @@ final class VaultEconomyProvider implements EconomyProvider {
             return false;
         }
 
-        // Bukkit and Vault are optional on Forge, and Vault's API lives in the plugin class loader.
+        // Bukkit and Vault are optional on NeoForge, and Vault's API lives in the plugin class loader.
         try {
             Method pluginManager = bukkit.getMethod("getPluginManager");
             Method getPlugin = pluginManager.getReturnType().getMethod("getPlugin", String.class);

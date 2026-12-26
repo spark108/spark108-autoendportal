@@ -5,37 +5,31 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import net.minecraft.block.BlockEndPortal;
-import net.minecraft.init.Blocks;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.WorldSavedData;
-import net.minecraft.world.WorldServer;
-import net.minecraft.world.storage.MapStorage;
-import net.minecraftforge.common.DimensionManager;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.saveddata.SavedData;
 
-public class PortalData extends WorldSavedData {
+public class PortalData extends SavedData {
     private static final String NAME = AutoEndPortalMod.ID + "_portals";
     private static final int CHUNKS_PER_TICK = 4;
+    private static final Factory<PortalData> FACTORY = new Factory<>(PortalData::new, PortalData::load);
 
     private final Map<Integer, PortalArea> portals = new LinkedHashMap<>();
     private final Deque<PortalArea> work = new ArrayDeque<>();
     private boolean dragonDefeated;
     private int nextId = 1;
 
-    public PortalData(String name) {
-        super(name);
-    }
-
-    static PortalData get() {
-        MapStorage storage = DimensionManager.getWorld(0).mapStorage;
-        PortalData data = (PortalData) storage.loadData(PortalData.class, NAME);
-        if (data == null) {
-            data = new PortalData(NAME);
-            storage.setData(NAME, data);
-        }
-        return data;
+    static PortalData get(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, NAME);
     }
 
     boolean isDragonDefeated() {
@@ -56,12 +50,12 @@ public class PortalData extends WorldSavedData {
         }
         dragonDefeated = defeated;
         rebuildWork();
-        markDirty();
+        setDirty();
         return true;
     }
 
-    PortalArea add(WorldServer world, int y, int minX, int minZ, int maxX, int maxZ, int[] rows) {
-        PortalArea area = new PortalArea(nextId++, world.provider.dimensionId, y, minX, minZ, maxX, maxZ, rows);
+    PortalArea add(ServerLevel world, int y, int minX, int minZ, int maxX, int maxZ, int[] rows) {
+        PortalArea area = new PortalArea(nextId++, world.dimension(), y, minX, minZ, maxX, maxZ, rows);
         portals.put(area.id, area);
         if (dragonDefeated) {
             updateChunk(world, area);
@@ -69,7 +63,7 @@ public class PortalData extends WorldSavedData {
         if (needsWork(area)) {
             work.addLast(area);
         }
-        markDirty();
+        setDirty();
         return area;
     }
 
@@ -77,7 +71,7 @@ public class PortalData extends WorldSavedData {
         return portals.values();
     }
 
-    boolean containsPortalBlock(int dimension, int x, int y, int z) {
+    boolean containsPortalBlock(ResourceKey<Level> dimension, int x, int y, int z) {
         for (PortalArea area : portals.values()) {
             if (!area.deleting && area.dimension == dimension && area.y == y && area.contains(x, z)) {
                 return true;
@@ -101,7 +95,7 @@ public class PortalData extends WorldSavedData {
             }
             area.deleting = true;
         }
-        markDirty();
+        setDirty();
         return true;
     }
 
@@ -118,15 +112,13 @@ public class PortalData extends WorldSavedData {
         }
     }
 
-    void updatePortals() {
+    void updatePortals(MinecraftServer server) {
         for (int i = 0; i < CHUNKS_PER_TICK && !work.isEmpty(); i++) {
             PortalArea area = work.removeFirst();
-            if (DimensionManager.isDimensionRegistered(area.dimension)) {
-                WorldServer world = MinecraftServer.getServer().worldServerForDimension(area.dimension);
-                if (world != null && world.provider.dimensionId == area.dimension) {
-                    updateChunk(world, area);
-                    markDirty();
-                }
+            ServerLevel world = server.getLevel(area.dimension);
+            if (world != null) {
+                updateChunk(world, area);
+                setDirty();
             }
 
             if (area.deleting && area.placedChunks == 0) {
@@ -137,32 +129,26 @@ public class PortalData extends WorldSavedData {
         }
     }
 
-    private void updateChunk(WorldServer world, PortalArea area) {
+    private void updateChunk(ServerLevel world, PortalArea area) {
         boolean removing = area.deleting || !dragonDefeated;
         long chunkIndex = removing ? area.placedChunks - 1 : area.placedChunks;
         int chunkX = area.blockX(chunkIndex);
         int chunkZ = area.blockZ(chunkIndex);
 
-        // Vanilla ordinarily removes newly placed end portals outside the Overworld.
-        boolean previous = BlockEndPortal.field_149948_a;
-        BlockEndPortal.field_149948_a = true;
-        try {
-            for (int x = Math.max(chunkX, area.minX); x <= Math.min(chunkX + 15, area.maxX); x++) {
-                for (int z = Math.max(chunkZ, area.minZ); z <= Math.min(chunkZ + 15, area.maxZ); z++) {
-                    if (!area.contains(x, z)) {
-                        continue;
-                    }
-                    if (!removing) {
-                        world.setBlock(x, area.y, z, Blocks.end_portal, 0, 3);
-                    } else if (world.getBlock(x, area.y, z) == Blocks.end_portal && !isShared(area, x, z)) {
-                        world.setBlockToAir(x, area.y, z);
-                    }
+        for (int x = Math.max(chunkX, area.minX); x <= Math.min(chunkX + 15, area.maxX); x++) {
+            for (int z = Math.max(chunkZ, area.minZ); z <= Math.min(chunkZ + 15, area.maxZ); z++) {
+                if (!area.contains(x, z)) {
+                    continue;
+                }
+                BlockPos pos = new BlockPos(x, area.y, z);
+                if (!removing) {
+                    world.setBlock(pos, Blocks.END_PORTAL.defaultBlockState(), Block.UPDATE_ALL);
+                } else if (world.getBlockState(pos).is(Blocks.END_PORTAL) && !isShared(area, x, z)) {
+                    world.removeBlock(pos, false);
                 }
             }
-            area.placedChunks += removing ? -1 : 1;
-        } finally {
-            BlockEndPortal.field_149948_a = previous;
         }
+        area.placedChunks += removing ? -1 : 1;
     }
 
     private boolean isShared(PortalArea area, int x, int z) {
@@ -175,27 +161,29 @@ public class PortalData extends WorldSavedData {
         return false;
     }
 
-    @Override
-    public void readFromNBT(NBTTagCompound tag) {
-        dragonDefeated = tag.getBoolean("DragonDefeated");
-        nextId = Math.max(1, tag.getInteger("NextId"));
-        portals.clear();
-        NBTTagList entries = tag.getTagList("Portals", 10);
-        for (int i = 0; i < entries.tagCount(); i++) {
-            PortalArea area = new PortalArea(entries.getCompoundTagAt(i));
-            portals.put(area.id, area);
+    static PortalData load(CompoundTag tag, HolderLookup.Provider registries) {
+        PortalData data = new PortalData();
+        data.dragonDefeated = tag.getBoolean("DragonDefeated");
+        data.nextId = Math.max(1, tag.getInt("NextId"));
+        ListTag entries = tag.getList("Portals", Tag.TAG_COMPOUND);
+        for (int i = 0; i < entries.size(); i++) {
+            PortalArea area = new PortalArea(entries.getCompound(i));
+            data.portals.put(area.id, area);
+            data.nextId = Math.max(data.nextId, area.id + 1);
         }
-        rebuildWork();
+        data.rebuildWork();
+        return data;
     }
 
     @Override
-    public void writeToNBT(NBTTagCompound tag) {
-        tag.setBoolean("DragonDefeated", dragonDefeated);
-        tag.setInteger("NextId", nextId);
-        NBTTagList entries = new NBTTagList();
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        tag.putBoolean("DragonDefeated", dragonDefeated);
+        tag.putInt("NextId", nextId);
+        ListTag entries = new ListTag();
         for (PortalArea area : portals.values()) {
-            entries.appendTag(area.save());
+            entries.add(area.save());
         }
-        tag.setTag("Portals", entries);
+        tag.put("Portals", entries);
+        return tag;
     }
 }
